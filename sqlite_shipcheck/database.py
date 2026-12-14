@@ -66,14 +66,16 @@ def _measure(db: sqlite3.Connection, requested: set[str] | None) -> Measurements
         raise sqlite3.NotSupportedError("This SQLite build lacks integrity checks")
     if integrity != ("ok",):
         raise CheckFailed("integrity", "SQLite found an integrity error. Rebuild the artifact.")
-    keys = db.execute("PRAGMA main.foreign_key_check")
-    if keys.description is None:
-        raise sqlite3.NotSupportedError("This SQLite build lacks foreign key checks")
-    if keys.fetchone() is not None:
-        raise CheckFailed(
-            "foreign_key",
-            "A foreign key has no matching parent. Check the source data.",
-        )
+    # We stop after the first violation. Finalize any unread rows before Windows
+    # tries to remove the temporary database, even while a traceback is alive.
+    with closing(db.execute("PRAGMA main.foreign_key_check")) as keys:
+        if keys.description is None:
+            raise sqlite3.NotSupportedError("This SQLite build lacks foreign key checks")
+        if keys.fetchone() is not None:
+            raise CheckFailed(
+                "foreign_key",
+                "A foreign key has no matching parent. Check the source data.",
+            )
     tables = {
         row[1]
         for row in db.execute("PRAGMA main.table_list")
