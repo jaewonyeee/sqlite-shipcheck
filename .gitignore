@@ -1,0 +1,25 @@
+# Local work and credentials
+.env
+.env.*
+*.key
+*.pem
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.pytest_cache/
+
+# Never commit release candidates, journals or local snapshots by accident.
+*.db
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+*-journal
+*.snapshot.json

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlite-shipcheck"
+dynamic = ["version"]
+description = "Check standalone SQLite files for integrity, foreign keys and expected row counts before release."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+keywords = ["sqlite", "data-quality", "cli", "ci"]
+
+[project.urls]
+Repository = "https://github.com/jaewonyeee/sqlite-shipcheck"
+Issues = "https://github.com/jaewonyeee/sqlite-shipcheck/issues"
+
+[project.scripts]
+sqlite-shipcheck = "sqlite_shipcheck.__main__:main"
+
+[tool.setuptools]
+packages = ["sqlite_shipcheck"]
+
+[tool.setuptools.dynamic]
+version = {attr = "sqlite_shipcheck.__version__"}
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
