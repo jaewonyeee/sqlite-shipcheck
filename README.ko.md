@@ -1,10 +1,25 @@
 # sqlite-shipcheck
 
-[English](README.md) · [자동 검사 결과](https://github.com/jaewonyeee/sqlite-shipcheck/actions/workflows/checks.yml) · [MIT 라이선스](LICENSE)
+[English](README.md) · [PROJ 검증 절차](docs/content.md) · [자동 검사 결과](https://github.com/jaewonyeee/sqlite-shipcheck/actions/workflows/checks.yml) · [MIT 라이선스](LICENSE)
 
 앱이나 오프라인 지도에 넣을 SQLite 파일을 배포 전에 검사합니다.
-예를 들어 정류장 하나가 빠진 데이터베이스도 SQLite 무결성 검사를 통과할 수 있습니다.
-정상 파일의 행 수를 기준으로 삼으면 이런 누락을 찾을 수 있습니다.
+기준표를 만들 때 `--content`를 추가하면 행 수가 같아도 값이 달라진 테이블을 찾습니다.
+
+```sh
+python3 -m sqlite_shipcheck reference.db --snapshot --content > reference.snapshot.json
+python3 -m sqlite_shipcheck candidate.db --expect reference.snapshot.json
+```
+
+좌표 변환에 쓰이는 [PROJ의 실제 데이터베이스](docs/content.md)로 37개 테이블의 74,568행을 검사했습니다.
+
+| 검사 대상 | 행 수만 검사 | 행 수와 내용 검사 |
+| --- | --- | --- |
+| 원본 | 통과 | 통과 |
+| 별칭 17,551개의 순서만 바꾼 사본 | 통과 | 통과 |
+| 단위 환산값 하나를 바꾼 사본 | 통과 | `unit_of_measure`에서 변경 감지 |
+
+프로젝트 폴더에서 `python3 examples/verify_proj.py --download`로 재현할 수 있습니다.
+이 예제만 PyPI에서 지정된 파일을 받습니다. 해시를 검증하고 임시 폴더에 데이터베이스만 풀어 검사합니다.
 
 ## 예제 실행
 
@@ -37,7 +52,7 @@ FAIL [row_count] Expected exactly 3 rows in "stops", found 2. Check the export.
 # 파일 구조와 외래 키 검사
 python3 -m sqlite_shipcheck candidate.db
 
-# 정상 데이터가 들어 있는 별도 파일에서 기준표 생성
+# 정상 파일에서 행 수만 담은 기준표 생성
 python3 -m sqlite_shipcheck reference.db --snapshot > reference.snapshot.json
 
 # 배포할 파일과 기준표를 비교하고 결과를 JSON으로 출력
@@ -65,7 +80,12 @@ python3 -m sqlite_shipcheck candidate.db --expect reference.snapshot.json --json
 - `user_version`은 앱이 지정한 정수입니다. `user_version`과 `tables` 중 하나 이상을 지정합니다.
 - `rows`는 정확한 행 수, `min_rows`는 허용할 최소 행 수입니다. 테이블마다 하나만 씁니다.
 - 테이블 이름은 대소문자까지 일치해야 합니다. 기준표에 없는 테이블도 허용합니다.
-- 행 수가 같으면 값이 바뀌거나 누락과 중복이 서로 상쇄된 경우를 찾지 못합니다.
+- `--snapshot --content`로 만든 기준표에는 테이블마다 `sha256` 값이 들어갑니다.
+  `--expect`가 이 값을 읽고 자동으로 내용을 비교합니다.
+- 특정 테이블의 내용 변경을 허용하려면 해당 테이블의 `sha256`만 지우세요.
+  `min_rows`와 `sha256`은 함께 쓸 수 없습니다.
+- 내용 검사에는 열 이름과 순서, 값과 자료형, 중복 횟수가 반영됩니다.
+  행 순서와 암묵적인 `rowid`는 무시합니다. 전체 행을 읽고 정렬용 임시 공간을 추가로 사용합니다.
 
 | 종료 코드 | 의미 | 조치 |
 | --- | --- | --- |
@@ -75,6 +95,7 @@ python3 -m sqlite_shipcheck candidate.db --expect reference.snapshot.json --json
 
 자동 배포에서는 종료 코드가 0일 때만 다음 단계로 진행하세요.
 `--json` 결과의 `table_count`는 일반 테이블 수, `tables_counted`는 행 수를 센 테이블 수입니다.
+`tables_hashed`는 내용까지 검사한 테이블 수입니다.
 
 ## 검사 범위와 주의점
 

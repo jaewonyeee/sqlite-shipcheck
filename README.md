@@ -1,14 +1,23 @@
 # sqlite-shipcheck
 
-[한국어 사용법](README.ko.md) · [Checks](https://github.com/jaewonyeee/sqlite-shipcheck/actions/workflows/checks.yml) · [MIT license](LICENSE)
+[한국어 사용법](README.ko.md) · [Reproduce the PROJ check](docs/content.md) · [Checks](https://github.com/jaewonyeee/sqlite-shipcheck/actions/workflows/checks.yml) · [MIT license](LICENSE)
 
-Check a SQLite file before bundling it with an app, offline map or dataset.
-A transit database with a missing stop can still pass SQLite's integrity check.
-Compare it with a known-good export to catch a drop in row counts.
+Check SQLite exports before bundling them with an app or offline map.
+An export can pass an integrity check and still contain the wrong conversion factor.
+Use a known-good reference to check both row counts and values.
 
-```text
-FAIL [row_count] Expected exactly 3 rows in "stops", found 2. Check the export.
+```sh
+python3 -m sqlite_shipcheck reference.db --snapshot --content > reference.snapshot.json
+python3 -m sqlite_shipcheck candidate.db --expect reference.snapshot.json
 ```
+
+We ran both checks on [PROJ's coordinate database](docs/content.md) with 74,568 rows in 37 tables.
+
+| Test input | Row counts | Row counts and content |
+| --- | --- | --- |
+| Original export | Pass | Pass |
+| 17,551 aliases reordered | Pass | Pass |
+| One conversion factor edited in a copy | Pass | Failed on `unit_of_measure` |
 
 ## Try it with synthetic data
 
@@ -36,7 +45,7 @@ Keep the reference and the candidate separate.
 # Check the structure and foreign keys of a finished export.
 python3 -m sqlite_shipcheck candidate.db
 
-# Record a reviewed reference in a new file. Shell redirection overwrites existing files.
+# Record counts only. Use a new file because shell redirection overwrites existing files.
 python3 -m sqlite_shipcheck reference.db --snapshot > reference.snapshot.json
 
 # Check the release candidate against that reference.
@@ -45,7 +54,8 @@ python3 -m sqlite_shipcheck candidate.db --expect reference.snapshot.json --json
 
 Review the snapshot before using it as a baseline. Regenerating it from a broken
 candidate would make the same omissions pass. A run without an expectations file
-reports `row_counts_checked=0`.
+reports `row_counts_checked=0`. To compare values, add `--content` to `--snapshot`.
+The checker reads the resulting SHA-256 fingerprints automatically with `--expect`.
 
 ### Set the counts you expect
 
@@ -65,7 +75,10 @@ For example, this manifest requires two regions and at least three stops.
 - Supply `user_version`, `tables` or both. The version is a signed 32-bit integer set by your application.
 - Use one nonnegative integer rule per listed table. A minimum of zero checks that the table exists.
 - Names must match exactly. Extra tables are allowed. Snapshots include ordinary user tables only.
-- A count cannot detect replaced values, missing records offset by duplicates or extra columns.
+- To allow changes in one table, remove its `sha256` field before switching to `min_rows`.
+- Content checks include visible column names in order, typed values and duplicate rows.
+  They ignore row order and implicit row IDs. They need a full scan and temporary sorting space.
+  See [the format and limits](docs/content.md) before storing or sharing fingerprints.
 
 ### Interpret the result
 
@@ -76,7 +89,8 @@ For example, this manifest requires two regions and at least three stops.
 | 2 | `error` | The check could not finish. Check arguments, permissions, disk space or the SQLite build. |
 
 Use `--json` for a report on stdout. Each issue has a `code` and a `message`.
-`table_count` counts ordinary tables and `tables_counted` counts tables with a row measurement.
+`table_count` counts ordinary tables, `tables_counted` counts tables with a row measurement
+and `tables_hashed` counts tables checked for changes in content.
 Argument syntax errors go to stderr. A failed `--snapshot` leaves stdout empty.
 In CI, stop packaging on **any nonzero exit**.
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sqlite-shipcheck"
 dynamic = ["version"]
-description = "Check standalone SQLite files for integrity, foreign keys and expected row counts before release."
+description = "Check SQLite exports for integrity, foreign keys, expected row counts and changed values."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

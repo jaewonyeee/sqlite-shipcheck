@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .content import fingerprint
 from .manifest import Issue
 
 
@@ -21,10 +22,19 @@ class CheckFailed(Exception):
 
 
 @dataclass(frozen=True)
+class Selection:
+    """None selects every ordinary table. An empty set selects none."""
+
+    count: set[str] | None
+    hash_rows: set[str] | None
+
+
+@dataclass(frozen=True)
 class Measurements:
     user_version: int
     table_count: int
     counts: dict[str, int]
+    digests: dict[str, str]
 
 
 def _file_state(path: Path) -> os.stat_result:
@@ -60,7 +70,7 @@ def _page_size(path: Path, size: int) -> int:
     return page
 
 
-def _measure(db: sqlite3.Connection, requested: set[str] | None) -> Measurements:
+def _measure(db: sqlite3.Connection, selection: Selection) -> Measurements:
     integrity = db.execute("PRAGMA main.integrity_check(1)").fetchone()
     if integrity is None:
         raise sqlite3.NotSupportedError("This SQLite build lacks integrity checks")
@@ -87,14 +97,23 @@ def _measure(db: sqlite3.Connection, requested: set[str] | None) -> Measurements
     if version is None:
         raise sqlite3.NotSupportedError("This SQLite build lacks user_version")
     counts = {}
-    for name in sorted(tables if requested is None else tables & requested):
+    digests = {}
+    if selection.count is not None:
+        tables_to_count = tables & selection.count
+    else:
+        tables_to_count = tables
+    for name in sorted(tables_to_count):
         # Identifiers cannot be bound as parameters. Quote only names read from main.table_list.
         quoted = '"' + name.replace('"', '""') + '"'
-        counts[name] = db.execute(f"SELECT count(*) FROM main.{quoted}").fetchone()[0]
-    return Measurements(version[0], len(tables), counts)
+        if selection.hash_rows is None or name in selection.hash_rows:
+            with closing(db.execute(f"SELECT * FROM main.{quoted}")) as rows:
+                counts[name], digests[name] = fingerprint(rows)
+        else:
+            counts[name] = db.execute(f"SELECT count(*) FROM main.{quoted}").fetchone()[0]
+    return Measurements(version[0], len(tables), counts, digests)
 
 
-def _check_copy(path: Path, size: int, page: int, requested: set[str] | None) -> Measurements:
+def _check_copy(path: Path, size: int, page: int, selection: Selection) -> Measurements:
     # Some SQLite builds omit CHECK constraint evaluation on read-only connections.
     # Open only our private copy read/write, then restrict SQL to queries.
     uri = path.as_uri() + "?mode=rw"
@@ -113,11 +132,11 @@ def _check_copy(path: Path, size: int, page: int, requested: set[str] | None) ->
             raise sqlite3.NotSupportedError("This SQLite build lacks page_count")
         if pages[0] * page != size:
             raise CheckFailed("page_count", "Page count differs from file size. Rebuild the file.")
-        return _measure(db, requested)
+        return _measure(db, selection)
 
 
-def inspect(path: Path, requested: set[str] | None) -> Measurements:
-    """Count requested ordinary tables, or all of them when producing a snapshot."""
+def inspect(path: Path, selection: Selection) -> Measurements:
+    """Validate the file and measure the selected tables on a private copy."""
     if sqlite3.sqlite_version_info < (3, 37, 0):
         raise sqlite3.NotSupportedError("SQLite 3.37 or newer is required")
     path = path.absolute()
@@ -126,7 +145,7 @@ def inspect(path: Path, requested: set[str] | None) -> Measurements:
     with TemporaryDirectory(prefix="sqlite-shipcheck-") as directory:
         copy = Path(directory) / "artifact.sqlite"
         shutil.copyfile(path, copy)
-        result = _check_copy(copy, before.st_size, page, requested)
+        result = _check_copy(copy, before.st_size, page, selection)
     if _fingerprint(_file_state(path)) != _fingerprint(before):
         raise CheckFailed("changed", "The file changed during inspection. Retry on a closed copy.")
     return result

@@ -19,8 +19,12 @@ table names out of reports and public issues.
   A killed process can leave files behind. Normal cleanup does not securely erase data.
 - Sibling journals are a reason to stop and produce a fresh backup. Never delete them
   just to clear a check. Metadata checks can miss changes during a copy.
-- Snapshots expose table names, counts and the application version. Reports can include
-  expected table names and counts. Review them before sharing logs or committing manifests.
+- Snapshots expose table names, counts and the application version. With `--content`,
+  they also include deterministic SHA-256 fingerprints. An observer can compare guesses
+  against small tables. Treat manifests as sensitive. Keep a trusted reference separately
+  from the export under test. A fingerprint cannot authenticate the reference itself.
+- Content checks read all visible values. The temporary sorter stores row digests.
+  Reports can include expected table names and counts. Review logs before sharing.
 - Encrypted databases and schemas requiring custom functions, collations or extensions
   can fail inspection. Treat any incomplete check as a reason to stop packaging.
 

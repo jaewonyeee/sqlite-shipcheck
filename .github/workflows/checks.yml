@@ -40,6 +40,9 @@ jobs:
         run: python -W error -m unittest discover -s tests -v
       - name: Reproduce the missing stop
         run: python examples/demo.py
+      - name: Verify a pinned PROJ database and two modified copies
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: python examples/verify_proj.py --download
       - name: Check the installed command
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
         run: |

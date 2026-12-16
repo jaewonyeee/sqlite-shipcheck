@@ -1,6 +1,7 @@
 """Validate a release manifest and compare it with measured counts."""
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,11 +13,18 @@ class Issue:
 
 
 @dataclass(frozen=True)
+class TableRule:
+    count: int
+    minimum: bool
+    sha256: str | None = None
+
+
+@dataclass(frozen=True)
 class Manifest:
     user_version: int | None = None
-    tables: dict[str, dict[str, int]] = field(default_factory=dict)
+    tables: dict[str, TableRule] = field(default_factory=dict)
 
-    def compare(self, version: int, counts: dict[str, int]) -> list[Issue]:
+    def compare(self, version: int, counts: dict[str, int], digests: dict[str, str]) -> list[Issue]:
         issues = []
         if self.user_version is not None and version != self.user_version:
             issues.append(
@@ -37,15 +45,22 @@ class Manifest:
                 )
                 continue
             actual = counts[name]
-            minimum = "min_rows" in rule
-            target = rule["min_rows" if minimum else "rows"]
-            if actual < target or (not minimum and actual != target):
-                bound = "at least" if minimum else "exactly"
+            target = rule.count
+            if actual < target or (not rule.minimum and actual != target):
+                bound = "at least" if rule.minimum else "exactly"
                 issues.append(
                     Issue(
                         "row_count",
                         f"Expected {bound} {target} rows in {label}, found {actual}. "
                         "Check the export.",
+                    )
+                )
+            elif rule.sha256 is not None and digests.get(name) != rule.sha256:
+                issues.append(
+                    Issue(
+                        "content",
+                        f"Content differs in {label}. Compare column names and values "
+                        "with the reference export.",
                     )
                 )
         return issues
@@ -80,14 +95,22 @@ def load_manifest(path: Path) -> Manifest:
     tables = data.get("tables", {})
     if "tables" in data and (not isinstance(tables, dict) or not tables):
         raise ValueError("Specify at least one table in the tables object.")
+    rules = {}
     for name, rule in tables.items():
         if (
             "\x00" in name
             or not isinstance(rule, dict)
-            or set(rule) not in ({"rows"}, {"min_rows"})
+            or set(rule) not in ({"rows"}, {"min_rows"}, {"rows", "sha256"})
         ):
-            raise ValueError("Give each table exactly one rule, either rows or min_rows.")
-        value = next(iter(rule.values()))
+            raise ValueError("Use rows or min_rows per table. Only exact rows can include sha256.")
+        minimum = "min_rows" in rule
+        value = rule["min_rows" if minimum else "rows"]
         if type(value) is not int or value < 0:
             raise ValueError("Set each row count to a nonnegative integer.")
-    return Manifest(version, tables)
+        digest = rule.get("sha256")
+        if "sha256" in rule and (
+            not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+        ):
+            raise ValueError("Use a sha256 value of 64 lowercase hexadecimal characters.")
+        rules[name] = TableRule(value, minimum, digest)
+    return Manifest(version, rules)

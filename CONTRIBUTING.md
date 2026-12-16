@@ -13,6 +13,8 @@ python3 examples/demo.py
 ```
 
 The demo should finish with a message confirming that it caught one missing stop.
+When changing comparisons, run [the PROJ example](docs/content.md) too.
+Keep the v1 digest test vector stable so existing manifests remain usable.
 For optional formatting and type checks, run `ruff format --check .`, `ruff check .`
 and `mypy sqlite_shipcheck examples` with the tools installed in a development environment.
 
